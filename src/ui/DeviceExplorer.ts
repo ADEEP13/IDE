@@ -7,6 +7,7 @@ import { BusyError, errMsg } from '../util/errors';
 import { confirmBox, promptText } from './dialogs';
 import { download, h, pickFiles } from './dom';
 import { toast } from './toast';
+import { confirmOverwrite } from './overwrite';
 
 const TEXT_EXT = /\.(py|txt|json|md|cfg|ini|csv|v|sv|pcf|toml|yaml|yml|log)$/i;
 
@@ -19,7 +20,7 @@ export class DeviceExplorer {
   private devError = '';
   private devSignature = '';
 
-  constructor(private root: HTMLElement, private store: ProjectStore, private session: DeviceSession, private fs: DeviceFs, private editor: EditorManager) {
+  constructor(private root: HTMLElement, private store: ProjectStore, private session: DeviceSession, private fs: DeviceFs, private editor: EditorManager, private onImported: () => Promise<void> = async () => {}) {
     session.on('info', (i) => { if (i) void this.refresh(); else { this.dev = null; this.devError = ''; this.render(); } });
     session.on('status', (status) => { if (!status.background) this.render(); });
     editor.on('tabs', () => this.render());
@@ -88,6 +89,7 @@ export class DeviceExplorer {
   }
 
   private async uploadToDevice(files: { name: string; data: Uint8Array }[]): Promise<void> {
+    if (!(await this.confirmReplace(files.map((f) => joinPath(this.devDir, f.name))))) return;
     for (const f of files) {
       const r = await this.fs.writeFile(joinPath(this.devDir, f.name), f.data);
       toast(`Uploaded ${f.name} (${r.size} bytes${r.crcVerified ? ', CRC verified' : ', size verified'})`, 'ok');
@@ -100,11 +102,32 @@ export class DeviceExplorer {
     return joinPath(this.devDir, relative);
   }
 
+  /** Asks before writing over files that are already on the board. */
+  private async confirmReplace(paths: string[]): Promise<boolean> {
+    const listed = new Map<string, Set<string>>();
+    const existing: string[] = [];
+    for (const path of paths) {
+      const dir = path.slice(0, path.lastIndexOf('/')) || '/';
+      let names = listed.get(dir);
+      if (!names) {
+        try { names = new Set((await this.fs.list(dir)).map((e) => e.name)); }
+        catch (e) {
+          if (!errMsg(e).includes('ENOENT')) throw e; // a missing folder has nothing to replace
+          names = new Set();
+        }
+        listed.set(dir, names);
+      }
+      if (names.has(path.slice(path.lastIndexOf('/') + 1))) existing.push(path);
+    }
+    return confirmOverwrite(existing, 'on the board');
+  }
+
   private async syncProjectToDevice(): Promise<void> {
     const projectId = this.editor.active?.projectId ?? await this.store.getMeta<string>('lastProject');
     if (!projectId) { toast('Select a project before syncing device files.', 'warn'); return; }
     const files: ProjectFile[] = await this.store.listFiles(projectId);
     if (!files.length) { toast('This project has no files to sync.', 'info'); return; }
+    if (!(await this.confirmReplace(files.map((f) => this.deviceProjectPath(f.path))))) return;
     for (const f of files) {
       const tab = this.editor.find('local', f.path, f.projectId);
       const content = tab ? this.editor.getText(tab) : f.content;
@@ -118,19 +141,31 @@ export class DeviceExplorer {
     if (!this.dev?.length) { toast('There are no device files to import from this folder.', 'info'); return; }
     const projectId = this.editor.active?.projectId ?? await this.store.getMeta<string>('lastProject');
     if (!projectId) { toast('Open a project file before importing device files.', 'warn'); return; }
-    let imported = 0;
+    const incoming: { name: string; content: string }[] = [];
     for (const entry of this.dev) {
       if (entry.isDir || !TEXT_EXT.test(entry.name)) continue;
       const data = await this.fs.readFile(entry.path);
       try {
-        const content = new TextDecoder('utf-8', { fatal: true }).decode(data);
-        await this.store.saveFile(projectId, entry.name, content);
-        imported++;
+        incoming.push({ name: entry.name, content: new TextDecoder('utf-8', { fatal: true }).decode(data) });
       } catch {
         toast(`${entry.name} is not valid UTF-8 text and was skipped.`, 'warn');
       }
     }
-    toast(imported ? `Imported ${imported} text file${imported === 1 ? '' : 's'} into the project.` : 'No text files were found in this device folder.', 'info');
+    const current = new Map((await this.store.listFiles(projectId)).map((f) => [f.path, f.content]));
+    const changed = incoming.filter(({ name, content }) => {
+      const tab = this.editor.find('local', name, projectId);
+      const mine = tab ? this.editor.getText(tab) : current.get(name);
+      return mine !== undefined && mine !== content;
+    });
+    if (!(await confirmOverwrite(changed.map((f) => f.name), 'in the project'))) return;
+    for (const { name, content } of incoming) {
+      const tab = this.editor.find('local', name, projectId);
+      if (tab) this.editor.setContent(tab, content);
+      await this.store.saveFile(projectId, name, content);
+    }
+    await this.onImported();
+    const n = incoming.length;
+    toast(n ? `Imported ${n} text file${n === 1 ? '' : 's'} into the project.` : 'No text files were found in this device folder.', 'info');
   }
 
   render(): void {
@@ -145,6 +180,7 @@ export class DeviceExplorer {
         }) }),
         h('button', { class: 'icon', title: 'New file on device', icon: 'plus', disabled: !connected, onclick: this.guard(async () => {
           const name = await promptText('New device file name', 'script.py'); if (!name) return;
+          if (!(await this.confirmReplace([joinPath(this.devDir, name)]))) return;
           await this.fs.writeFile(joinPath(this.devDir, name), bytes(''));
           await this.refresh();
         }) }),

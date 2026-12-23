@@ -4,6 +4,7 @@ import { BusyError, errMsg } from '../util/errors';
 import { confirmBox, promptText } from './dialogs';
 import { downloadZip, h, pickFiles } from './dom';
 import { toast } from './toast';
+import { confirmOverwrite } from './overwrite';
 
 /** Sidebar project explorer. Device files live in the dedicated FPGA activity view. */
 export class FileExplorer {
@@ -22,7 +23,7 @@ export class FileExplorer {
     this.projectId = this.projects.find((p) => p.id === last)?.id ?? this.projects[0].id;
     await this.loadFiles();
     const defaultFile = this.files.find((f) => f.path === 'main.py') ?? this.files[0];
-    if (defaultFile) this.openLocal(defaultFile);
+    if (defaultFile) await this.openLocal(defaultFile);
   }
 
   private async loadFiles(): Promise<void> {
@@ -32,7 +33,7 @@ export class FileExplorer {
 
   private openFirstFile(): void {
     const file = this.files.find((f) => f.path === 'main.py') ?? this.files[0];
-    if (file) this.openLocal(file);
+    if (file) void this.openLocal(file);
     else this.editor.activate(null);
   }
 
@@ -48,12 +49,20 @@ export class FileExplorer {
     return (...args: T) => { fn(...args).catch((e) => toast(e instanceof BusyError ? e.message : errMsg(e), 'error')); };
   }
 
-  openLocal(f: ProjectFile): void {
-    this.editor.open({ kind: 'local', projectId: this.projectId, path: f.path, content: f.content });
+  /** Reads the stored file, because the listed copy goes stale as soon as autosave runs. */
+  async openLocal(f: ProjectFile): Promise<void> {
+    const projectId = this.projectId;
+    const open = this.editor.find('local', f.path, projectId);
+    if (open) { this.editor.activate(open); return; }
+    const stored = await this.store.getFile(projectId, f.path);
+    if (stored) this.editor.open({ kind: 'local', projectId, path: stored.path, content: stored.content });
   }
 
-  private downloadProject(): void {
+  reload(): Promise<void> { return this.loadFiles(); }
+
+  private async downloadProject(): Promise<void> {
     const project = this.projects.find((p) => p.id === this.projectId);
+    this.files = await this.store.listFiles(this.projectId);
     if (!project || !this.files.length) { toast('This project has no files to download.', 'info'); return; }
     const files = this.files.map((f) => {
       const tab = this.editor.find('local', f.path, this.projectId);
@@ -92,11 +101,11 @@ export class FileExplorer {
           await this.store.deleteProject(this.projectId); this.projects = await this.store.listProjects();
           this.projectId = this.projects[0].id; await this.loadFiles();
         }) }),
-        h('button', { class: 'icon', title: 'Download project folder', icon: 'download', onclick: () => this.downloadProject() })),
+        h('button', { class: 'icon', title: 'Download project folder', icon: 'download', onclick: this.guard(() => this.downloadProject()) })),
       projectSel,
       h('ul', { class: 'files' }, ...this.files.map((f) => {
         const tab = this.editor.find('local', f.path, this.projectId);
-        return h('li', { class: tab && tab === act ? 'sel' : '', onclick: () => this.openLocal(f) },
+        return h('li', { class: tab && tab === act ? 'sel' : '', onclick: this.guard(() => this.openLocal(f)) },
           h('span', { class: 'name', icon: 'file', text: f.path }),
           h('button', { class: 'icon', title: 'Rename', icon: 'pencil', onclick: this.guard(async () => {
             const to = await promptText('Rename file', f.path); if (!to || to === f.path) return;
@@ -119,7 +128,16 @@ export class FileExplorer {
           this.openLocal(this.files.find((x) => x.path === name)!);
         }) }),
         h('button', { text: 'Import…', title: 'Import files from your computer into this project', onclick: this.guard(async () => {
-          for (const f of await pickFiles('.py,.txt,.json,.md', true)) await this.store.saveFile(this.projectId, f.name, await f.text());
+          const projectId = this.projectId;
+          const picked = await pickFiles('.py,.txt,.json,.md', true);
+          const have = new Set((await this.store.listFiles(projectId)).map((x) => x.path));
+          if (!(await confirmOverwrite(picked.map((f) => f.name).filter((n) => have.has(n)), 'in the project'))) return;
+          for (const f of picked) {
+            const content = await f.text();
+            const tab = this.editor.find('local', f.name, projectId);
+            if (tab) this.editor.setContent(tab, content);
+            await this.store.saveFile(projectId, f.name, content);
+          }
           await this.loadFiles();
         }) })),
       this.store.persistent ? null : h('p', { class: 'hint warn', text: 'IndexedDB is unavailable: projects will be lost on reload.' }));

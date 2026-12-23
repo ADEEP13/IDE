@@ -8,6 +8,8 @@ import { SerialTransport } from './serial/SerialTransport';
 import { openProjectStore } from './storage/ProjectStore';
 import { bytes } from './util/bytes';
 import { CancelledError, errMsg } from './util/errors';
+import { pickIndex } from './util/pickIndex';
+import { confirmBox } from './ui/dialogs';
 import { DeviceExplorer } from './ui/DeviceExplorer';
 import { FileExplorer } from './ui/FileExplorer';
 import { FpgaPanel } from './ui/FpgaPanel';
@@ -30,9 +32,9 @@ async function main() {
   const fs = new DeviceFs(session);
   const editor = new EditorManager($('editor'), $('editor-tabs'), savedTheme);
   const terminal = new TerminalPanel($('terminal'), session);
-  const firmwareUpdater = new FirmwareUpdater(session, fs);
+  const firmwareUpdater = new FirmwareUpdater(session);
   const explorer = new FileExplorer($('pane-files'), store, editor);
-  new DeviceExplorer($('pane-device-files'), store, session, fs, editor);
+  new DeviceExplorer($('pane-device-files'), store, session, fs, editor, () => explorer.reload());
   new FpgaPanel($('pane-fpga'), new FpgaTools(session, fs), session);
 
   // ---- unsupported browser banner
@@ -99,8 +101,8 @@ async function main() {
   };
 
   deviceSelect.addEventListener('change', async () => {
-    const index = Number(deviceSelect.value);
-    if (!Number.isInteger(index) || index < 0 || index >= knownPorts.length) return;
+    const index = pickIndex(deviceSelect.value, knownPorts.length);
+    if (index === null) return;
     if (session.port === knownPorts[index]) return;
     if (session.state !== 'disconnected' && session.state !== 'idle') {
       toast('Stop the current operation before switching devices.', 'warn');
@@ -122,8 +124,8 @@ async function main() {
     if (session.connected) { await session.disconnect(); await refreshDeviceChoices(); return; }
     try {
       const shift = (e as MouseEvent).shiftKey;
-      const selected = Number(deviceSelect.value);
-      if (!shift && Number.isInteger(selected) && selected >= 0 && selected < knownPorts.length) await session.connectPort(knownPorts[selected]);
+      const selected = pickIndex(deviceSelect.value, knownPorts.length);
+      if (!shift && selected !== null) await session.connectPort(knownPorts[selected]);
       else await session.connect(shift);
     }
     catch (err) { if (!(err instanceof CancelledError)) toast(errMsg(err), 'error'); }
@@ -271,7 +273,7 @@ async function main() {
         const r = await fs.writeFile(tab.path, bytes(text));
         if (notify) toast(`Saved ${tab.path} to device (${r.crcVerified ? 'CRC' : 'size'} verified)`, 'ok');
       }
-      editor.markClean(tab);
+      if (editor.getText(tab) === text) editor.markClean(tab);
     } catch (e) { toast(`Save failed: ${errMsg(e)}`, 'error'); }
   };
   editor.on('save', (t) => void saveTab(t));
@@ -281,6 +283,15 @@ async function main() {
     clearTimeout(timers.get(t.id));
     timers.set(t.id, window.setTimeout(() => void saveTab(t, false), 700));
   });
+  // A closed tab saves at once instead of waiting for its timer.
+  editor.on('close', (t) => {
+    if (!timers.has(t.id)) return;
+    clearTimeout(timers.get(t.id));
+    timers.delete(t.id);
+    if (t.dirty) void saveTab(t, false);
+  });
+  editor.confirmClose = async (t) =>
+    t.kind !== 'device' || !t.dirty || confirmBox(`Close ${t.path} without saving it to the board?`, 'Discard changes');
   window.addEventListener('beforeunload', (e) => { if (editor.hasDirty()) e.preventDefault(); });
 
   // ---- sidebar tabs, mobile drawer, splitter
