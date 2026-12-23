@@ -15,7 +15,7 @@ export interface Tab {
   state: EditorState;
   dirty: boolean;
 }
-export type EditorEvents = { edit: Tab; save: Tab; run: void; tabs: void; cursor: { line: number; col: number } };
+export type EditorEvents = { edit: Tab; save: Tab; run: void; close: Tab; tabs: void; cursor: { line: number; col: number } };
 export type EditorTheme = 'dark' | 'light';
 
 const sameTab = (t: Tab, kind: string, path: string, projectId?: string) =>
@@ -27,6 +27,8 @@ export class EditorManager extends Emitter<EditorEvents> {
   active: Tab | null = null;
   private view: EditorView;
   private n = 0;
+  /** Asked before the tab's close button discards it. */
+  confirmClose?: (tab: Tab) => Promise<boolean>;
   private readonly theme = new Compartment();
   private currentTheme: EditorTheme;
 
@@ -117,9 +119,25 @@ export class EditorManager extends Emitter<EditorEvents> {
   close(tab: Tab): void {
     const i = this.tabs.indexOf(tab);
     if (i < 0) return;
+    // Keep the latest text on the tab, so a pending save never writes an older copy.
+    if (this.active) this.active.state = this.view.state;
     this.tabs.splice(i, 1);
     if (this.active === tab) { this.active = null; this.activate(this.tabs[Math.min(i, this.tabs.length - 1)] ?? null); }
     else { this.renderStrip(); this.emit('tabs', undefined); }
+    this.emit('close', tab);
+  }
+
+  private async requestClose(tab: Tab): Promise<void> {
+    if (!this.confirmClose || (await this.confirmClose(tab))) this.close(tab);
+  }
+
+  /** Replace an open tab's text after the stored file was replaced. */
+  setContent(tab: Tab, content: string): void {
+    const state = this.makeState(content);
+    tab.state = state;
+    tab.dirty = false;
+    if (tab === this.active) this.view.setState(state);
+    this.renderStrip();
   }
 
   closeWhere(pred: (t: Tab) => boolean): void { this.tabs.filter(pred).forEach((t) => this.close(t)); }
@@ -142,7 +160,7 @@ export class EditorManager extends Emitter<EditorEvents> {
           h('span', { class: 'tab-kind', icon: t.kind === 'device' ? 'cpu' : 'file' }),
           h('span', { text: t.path.split('/').pop() ?? t.path }),
           h('span', { class: 'tab-dirty' + (t.dirty ? ' on' : ''), title: t.dirty ? 'Unsaved changes' : '' }),
-          h('button', { class: 'tab-close', title: 'Close', icon: 'x', onclick: (e: Event) => { e.stopPropagation(); this.close(t); } }))),
+          h('button', { class: 'tab-close', title: 'Close', icon: 'x', onclick: (e: Event) => { e.stopPropagation(); void this.requestClose(t); } }))),
     );
   }
 }

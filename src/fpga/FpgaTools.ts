@@ -23,11 +23,12 @@ export function evaluateCompat(info: DeviceInfo | null): CompatReport {
   const fail: string[] = [];
   const warn: string[] = [];
   if (!info.hasShrike)
-    fail.push(`The "shrike" module is not available (${info.importError || 'import failed'}). Install Vicharak's custom MicroPython UF2 for your board from github.com/vicharak-in/shrike/releases.`);
+    fail.push(`The "shrike" module is not available (${info.importError || 'import failed'}). Install Vicharak's custom MicroPython firmware for your board from github.com/vicharak-in/shrike/releases.`);
   else if (!info.hasFlash) fail.push('The "shrike" module has no flash() function; this firmware is not supported.');
   if (info.impl !== 'micropython') fail.push(`Firmware is "${info.impl}", expected MicroPython.`);
-  if (info.platform !== 'rp2') warn.push(`Platform is "${info.platform}", Shrike-Lite uses an RP2040 ("rp2").`);
-  if (info.hasShrike && !/shrike/i.test(info.machine)) warn.push(`Board string "${info.machine}" does not mention Shrike.`);
+  if (!['rp2', 'esp32'].includes(info.platform)) warn.push(`Platform is "${info.platform}", Shrike boards report "rp2" or "esp32".`);
+  // Shrike-Fi's official build reports a generic ESP32-S3 board name.
+  if (info.hasShrike && info.platform !== 'esp32' && !/shrike/i.test(info.machine)) warn.push(`Board string "${info.machine}" does not mention Shrike.`);
   const messages = [...fail, ...warn];
   if (!messages.length) messages.push(`MicroPython ${info.version} · ${info.machine} · shrike.flash() available${info.hasReset ? ' · shrike.reset() available' : ''}.`);
   return { level: fail.length ? 'fail' : warn.length ? 'warn' : 'ok', messages, info };
@@ -39,7 +40,7 @@ export function inspectBitstream(name: string, data: Uint8Array): { errors: stri
   if (!/^[\w.\-]+\.bin$/i.test(name)) errors.push('Name must be letters/digits/._- and end in .bin');
   if (!data.length) errors.push('File is empty.');
   if (data.length && data.length !== EXPECTED_BITSTREAM_SIZE)
-    warnings.push(`Size is ${data.length} bytes; Shrike-Lite bitstreams are normally ${EXPECTED_BITSTREAM_SIZE}. Use the project's FPGA_bitstream_MCU.bin, not other files in the build folder.`);
+    warnings.push(`Size is ${data.length} bytes; Shrike bitstreams are normally ${EXPECTED_BITSTREAM_SIZE}. Use the project's FPGA_bitstream_MCU.bin, not other files in the build folder.`);
   return { errors, warnings };
 }
 

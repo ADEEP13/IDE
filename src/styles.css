@@ -436,3 +436,4 @@ dialog.modal p { margin: 0; }
   #sidebar.open { transform: none; box-shadow: 4px 0 20px #000a; }
   #terminal-wrap { height: 200px; }
 }
+.firmware-build .cmd { white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 12px; }

@@ -86,7 +86,7 @@ export class DeviceSession extends Emitter<SessionEvents> {
       this.rx.setProtocol(false);
       await t.write(bytes('\r'));
       try { await this.refreshInfo(); }
-      catch (e) { if (!(e instanceof DisconnectedError)) this.notice(`Connected, but the raw-REPL probe failed: ${errMsg(e)}`, 'warn'); }
+      catch (e) { if (!(e instanceof DisconnectedError)) this.notice(`Connected, but the raw-REPL probe failed: ${errMsg(e)} If this board has no MicroPython yet, open “Firmware updates” to install it.`, 'warn'); }
     } catch (e) {
       const t = this.transport;
       this.transport = null;
