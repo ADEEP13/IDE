@@ -1,8 +1,12 @@
 import { Emitter } from '../util/emitter';
 import { CancelledError, DisconnectedError } from '../util/errors';
 
-/** USB vendor ID used by RP2040 MicroPython (Raspberry Pi). Shrike-Lite enumerates as 2E8A:0005. */
-export const RP_VENDOR_ID = 0x2e8a;
+/**
+ * USB vendor IDs of Shrike boards: Raspberry Pi (Shrike-Lite, Shrike), and for
+ * Shrike-Fi Espressif (native USB port) or WCH (CH340 USB-to-UART port).
+ */
+export const BOARD_VENDOR_IDS = [0x2e8a, 0x303a, 0x1a86];
+const isBoardPort = (p: SerialPort) => BOARD_VENDOR_IDS.includes(p.getInfo().usbVendorId ?? -1);
 
 export type TransportEvents = {
   data: Uint8Array;
@@ -36,7 +40,7 @@ export class SerialTransport extends Emitter<TransportEvents> {
 
   static async requestPort(showAll = false): Promise<SerialPort> {
     try {
-      return await navigator.serial.requestPort(showAll ? {} : { filters: [{ usbVendorId: RP_VENDOR_ID }] });
+      return await navigator.serial.requestPort(showAll ? {} : { filters: BOARD_VENDOR_IDS.map((usbVendorId) => ({ usbVendorId })) });
     } catch (e) {
       if (e instanceof DOMException && e.name === 'NotFoundError') throw new CancelledError();
       throw e;
@@ -45,7 +49,7 @@ export class SerialTransport extends Emitter<TransportEvents> {
 
   /** Previously authorised Shrike-compatible ports. */
   static async authorizedPorts(): Promise<SerialPort[]> {
-    return (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === RP_VENDOR_ID);
+    return (await navigator.serial.getPorts()).filter(isBoardPort);
   }
 
   /** A previously authorised board, if exactly one is plugged in (skips the chooser). */

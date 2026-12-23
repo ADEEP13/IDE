@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Shrike-Fi (ESP32-S3) support: USB detection, compatibility check, esptool install commands and a cross-board starter script.
+- Firmware updater now names the Shrike-Fi chip correctly (ESP32-S3, not ESP32-C3).
+
 ## 0.1.0 - Initial release
 
 - Browser-based MicroPython development for Vicharak Shrike boards over Web Serial.

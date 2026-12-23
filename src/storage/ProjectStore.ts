@@ -17,14 +17,15 @@ export interface ProjectStore {
   setMeta(key: string, value: unknown): Promise<void>;
 }
 
-export const STARTER_MAIN = `# Shrike-Lite starter: blink the on-board MCU LED (GPIO4) and print to the terminal.
-# Note: GPIO 0-3, 12 and 13 are wired to the FPGA link; avoid them in your own code.
+export const STARTER_MAIN = `# Shrike starter: blink the on-board MCU LED and print to the terminal.
+# Pins wired to the FPGA link, so avoid them in your own code:
+#   Shrike-Lite / Shrike: GPIO 0-3, 12, 13    Shrike-Fi: GPIO 10-14
 from machine import Pin
-import time
+import sys, time
 
-led = Pin(4, Pin.OUT)
+led = Pin(21 if sys.platform == "esp32" else 4, Pin.OUT)
 for i in range(10):
-    led.toggle()
+    led.value(i % 2 == 0)
     print("tick", i)
     time.sleep(0.5)
 print("done")

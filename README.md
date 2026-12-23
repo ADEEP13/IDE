@@ -1,6 +1,6 @@
 # Geto  Web IDE
 
-**Program your Shrike-Lite from a browser tab. Write MicroPython, run it on the board, and load FPGA designs, with nothing to install.**
+**Program your Shrike-Lite, Shrike or Shrike-Fi from a browser tab. Write MicroPython, run it on the board, and load FPGA designs, with nothing to install.**
 
 [![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -109,7 +109,7 @@ Being clear about the limits so there are no surprises:
 
 ## What you'll need
 
-- A Shrike-Lite (or a compatible Shrike board) running Vicharak's custom MicroPython firmware
+- A Shrike-Lite, Shrike or Shrike-Fi (ESP32-S3) running Vicharak's custom MicroPython firmware
 - A USB-C **data** cable (charge-only cables won't work)
 - Chrome or Edge on a desktop or laptop
 

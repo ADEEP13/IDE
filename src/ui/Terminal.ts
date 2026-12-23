@@ -29,7 +29,7 @@ export class TerminalPanel {
     session.on('output', (b) => this.term.write(b));
     session.on('notice', (n) => this.term.write(`\r\n\x1b[${COLORS[n.level]}m${n.text}\x1b[0m\r\n`));
     new ResizeObserver(() => this.refit()).observe(host);
-    this.term.writeln('\x1b[1mShrike Web IDE\x1b[0m — press Connect to attach a Shrike-Lite over USB.');
+    this.term.writeln('\x1b[1mShrike Web IDE\x1b[0m — press Connect to attach a Shrike board over USB.');
   }
 
   refit(): void { try { this.fit.fit(); } catch { /* hidden */ } }
