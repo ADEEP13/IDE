@@ -1,5 +1,5 @@
 {
-  "name": "shrike-web-ide",
+  "name": "ide",
   "compatibility_date": "2026-10-10",
   "assets": {
     "directory": "./dist"
